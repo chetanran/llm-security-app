@@ -1,0 +1,9 @@
+[tool.bandit]
+targets = ["services", "shared"]
+severity = "medium"
+confidence = "medium"
+exclude_dirs = ["tests"]
+
+[tool.semgrep]
+# Semgrep config is passed via CLI; this section is for documentation
+# Run: semgrep scan --config=auto services/ shared/

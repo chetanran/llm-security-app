@@ -1,0 +1,90 @@
+
+
+# Local dev stack — copy .env.example to .env and fill in Azure OpenAI values
+# Usage: docker-compose up --build
+
+x-azure-openai: &azure-openai
+  AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT}
+  AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY}
+  AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-gpt-4o}
+  AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-2024-02-01}
+  AZURE_USE_MANAGED_IDENTITY: "false"
+
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: services/gateway/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      SVC_PROMPT_INJECTION: http://prompt-injection:8001
+      SVC_DATA_LEAKAGE: http://data-leakage:8002
+      SVC_OUTPUT_HANDLER: http://output-handler:8003
+    depends_on:
+      - prompt-injection
+      - data-leakage
+      - output-handler
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: services/dashboard/Dockerfile
+    ports:
+      - "8501:8501"
+    environment:
+      GATEWAY_URL: http://gateway:8000
+    depends_on:
+      - gateway
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8501/_stcore/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  output-handler:
+    build:
+      context: .
+      dockerfile: services/output-handler/Dockerfile
+    ports:
+      - "8003:8003"
+    environment:
+      <<: *azure-openai
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  data-leakage:
+    build:
+      context: .
+      dockerfile: services/data-leakage/Dockerfile
+    ports:
+      - "8002:8002"
+    environment:
+      <<: *azure-openai
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  prompt-injection:
+    build:
+      context: .
+      dockerfile: services/prompt-injection/Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      <<: *azure-openai
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3

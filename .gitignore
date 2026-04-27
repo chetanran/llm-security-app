@@ -1,0 +1,22 @@
+# Rename this file to .gitignore
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.env
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+trivy-results/
+semgrep-results.json
+bandit-results.json
+sca-results.json
+CLAUDE.md
+SPEC.md
+.claude/
+original_plan.md
+

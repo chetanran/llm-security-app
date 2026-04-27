@@ -1,0 +1,159 @@
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    exclude:
+      - "*.md"
+
+variables:
+  ACR_NAME: $(acrName)           # set in ADO pipeline variable group
+  IMAGE_TAG: $(Build.BuildId)
+  INFRA_REPO: $(infraRepo)       # e.g. org/llm-security-infra
+
+stages:
+  # ─── Stage 1: Build ───────────────────────────────────────────────────────
+  - stage: Build
+    displayName: "Build & Push Images"
+    jobs:
+      - job: BuildImages
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - task: Docker@2
+            displayName: "Login to ACR"
+            inputs:
+              command: login
+              containerRegistry: $(acrServiceConnection)
+
+          - script: |
+              docker build \
+                -t $(ACR_NAME).azurecr.io/gateway:$(IMAGE_TAG) \
+                -f services/gateway/Dockerfile .
+              docker push $(ACR_NAME).azurecr.io/gateway:$(IMAGE_TAG)
+            displayName: "Build & Push gateway"
+
+          - script: |
+              docker build \
+                -t $(ACR_NAME).azurecr.io/prompt-injection:$(IMAGE_TAG) \
+                -f services/prompt-injection/Dockerfile .
+              docker push $(ACR_NAME).azurecr.io/prompt-injection:$(IMAGE_TAG)
+            displayName: "Build & Push prompt-injection"
+
+  # ─── Stage 2: Security Scan ───────────────────────────────────────────────
+  - stage: SecurityScan
+    displayName: "Security Gates"
+    dependsOn: Build
+    jobs:
+      - job: Trivy
+        displayName: "Container Vulnerability Scan (Trivy)"
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - task: Docker@2
+            displayName: "Login to ACR"
+            inputs:
+              command: login
+              containerRegistry: $(acrServiceConnection)
+
+          - script: |
+              curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
+                | sh -s -- -b /usr/local/bin
+            displayName: "Install Trivy"
+
+          - script: |
+              trivy image \
+                --exit-code 1 \
+                --severity HIGH,CRITICAL \
+                --format table \
+                $(ACR_NAME).azurecr.io/gateway:$(IMAGE_TAG)
+            displayName: "Scan gateway — fail on HIGH/CRITICAL"
+
+          - script: |
+              trivy image \
+                --exit-code 1 \
+                --severity HIGH,CRITICAL \
+                --format table \
+                $(ACR_NAME).azurecr.io/prompt-injection:$(IMAGE_TAG)
+            displayName: "Scan prompt-injection — fail on HIGH/CRITICAL"
+
+      - job: SAST
+        displayName: "SAST (Semgrep + Bandit)"
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - script: pip install semgrep bandit
+            displayName: "Install SAST tools"
+
+          - script: |
+              semgrep scan \
+                --config=auto \
+                --error \
+                --json \
+                --output semgrep-results.json \
+                services/ shared/
+            displayName: "Semgrep scan — fail on findings"
+
+          - script: |
+              bandit -r services/ shared/ \
+                -ll \
+                -f json \
+                -o bandit-results.json
+            displayName: "Bandit scan — medium+ severity"
+
+          - task: PublishBuildArtifacts@1
+            inputs:
+              pathToPublish: "semgrep-results.json"
+              artifactName: "sast-results"
+            condition: always()
+
+      - job: SCA
+        displayName: "Dependency SCA (pip-audit)"
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - script: pip install pip-audit
+            displayName: "Install pip-audit"
+
+          - script: |
+              pip-audit \
+                -r services/gateway/requirements.txt \
+                -r services/prompt-injection/requirements.txt \
+                --format json \
+                -o sca-results.json
+            displayName: "SCA — fail on known CVEs"
+
+          - task: PublishBuildArtifacts@1
+            inputs:
+              pathToPublish: "sca-results.json"
+              artifactName: "sca-results"
+            condition: always()
+
+  # ─── Stage 3: Update Infra Repo ───────────────────────────────────────────
+  - stage: UpdateInfra
+    displayName: "Bump Image Tags → Infra Repo"
+    dependsOn: SecurityScan
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: BumpImageTag
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - script: |
+              git config --global user.email "ado-bot@llm-security-demo"
+              git config --global user.name "ADO Build Bot"
+              git clone https://$(System.AccessToken)@dev.azure.com/$(System.TeamFoundationCollectionUri)/$(INFRA_REPO) infra
+              cd infra
+
+              # Update image tags in Kapitan dev inventory
+              sed -i "s|gateway:.*|gateway:$(IMAGE_TAG)|g" \
+                kapitan/inventory/targets/dev/services.yml
+              sed -i "s|prompt-injection:.*|prompt-injection:$(IMAGE_TAG)|g" \
+                kapitan/inventory/targets/dev/services.yml
+
+              git add -A
+              git commit -m "ci: bump image tags to $(IMAGE_TAG) [skip ci]"
+              git push
+            displayName: "Update image tags — Argo CD auto-syncs on push"
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
