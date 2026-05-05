@@ -1,0 +1,14 @@
+.env
+.env.*
+*.env
+**/.env
+
+.git
+.gitignore
+*.md
+__pycache__
+**/__pycache__
+*.pyc
+.pytest_cache
+.venv
+venv
