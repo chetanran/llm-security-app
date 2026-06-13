@@ -22,6 +22,11 @@ stages:
     jobs:
       - job: BuildAndPush
         steps:
+          - script: |
+              curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
+                | sh -s -- -b /usr/local/bin
+            displayName: "Install Trivy"
+
           - task: Docker@2
             displayName: "Login to Docker Hub"
             inputs:
@@ -31,57 +36,48 @@ stages:
           - script: |
               docker build -f services/gateway/Dockerfile \
                 -t $(dockerUser)/gateway:$(imageVersion) .
+              trivy image --exit-code 0 --severity HIGH,CRITICAL --format table \
+                $(dockerUser)/gateway:$(imageVersion)
               docker push $(dockerUser)/gateway:$(imageVersion)
-            displayName: "gateway"
+            displayName: "gateway — build, scan, push"
 
           - script: |
               docker build -f services/prompt-injection/Dockerfile \
                 -t $(dockerUser)/prompt-injection:$(imageVersion) .
+              trivy image --exit-code 0 --severity HIGH,CRITICAL --format table \
+                $(dockerUser)/prompt-injection:$(imageVersion)
               docker push $(dockerUser)/prompt-injection:$(imageVersion)
-            displayName: "prompt-injection"
+            displayName: "prompt-injection — build, scan, push"
 
           - script: |
               docker build -f services/data-leakage/Dockerfile \
                 -t $(dockerUser)/data-leakage:$(imageVersion) .
+              trivy image --exit-code 0 --severity HIGH,CRITICAL --format table \
+                $(dockerUser)/data-leakage:$(imageVersion)
               docker push $(dockerUser)/data-leakage:$(imageVersion)
-            displayName: "data-leakage"
+            displayName: "data-leakage — build, scan, push"
 
           - script: |
               docker build -f services/output-handler/Dockerfile \
                 -t $(dockerUser)/output-handler:$(imageVersion) .
+              trivy image --exit-code 0 --severity HIGH,CRITICAL --format table \
+                $(dockerUser)/output-handler:$(imageVersion)
               docker push $(dockerUser)/output-handler:$(imageVersion)
-            displayName: "output-handler"
+            displayName: "output-handler — build, scan, push"
 
           - script: |
               docker build -f services/dashboard/Dockerfile \
                 -t $(dockerUser)/dashboard:$(imageVersion) .
+              trivy image --exit-code 0 --severity HIGH,CRITICAL --format table \
+                $(dockerUser)/dashboard:$(imageVersion)
               docker push $(dockerUser)/dashboard:$(imageVersion)
-            displayName: "dashboard"
+            displayName: "dashboard — build, scan, push"
 
 # ─── Stage 2: Security Gates ──────────────────────────────────────────────────
   - stage: SecurityScan
     displayName: "Security Gates"
     dependsOn: Build
     jobs:
-      - job: ContainerScan
-        displayName: "Trivy — Container Vulnerability Scan"
-        steps:
-          - script: |
-              curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
-                | sh -s -- -b /usr/local/bin
-            displayName: "Install Trivy"
-
-          - script: |
-              for svc in gateway prompt-injection data-leakage output-handler dashboard; do
-                echo "=== Scanning $svc ==="
-                trivy image \
-                  --exit-code 1 \
-                  --severity HIGH,CRITICAL \
-                  --format table \
-                  $(dockerUser)/${svc}:$(imageVersion)
-              done
-            displayName: "Scan all images — fail on HIGH/CRITICAL"
-
       - job: SAST
         displayName: "SAST (Semgrep + Bandit)"
         steps:

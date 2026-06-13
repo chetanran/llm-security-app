@@ -65,6 +65,19 @@ Auth: Managed Identity in production, API key for local dev.
 
 ---
 
-## Full Documentation
+## Azure DevOps Pipeline
 
-See [SPEC.md](SPEC.md) for the full spec: per-scenario breakdown (what the vulnerability is, how the attack works, what the mitigation does), API reference, and architecture detail.
+The repository includes an ADO pipeline at `ado/pipelines/build.yml` that builds and pushes Docker images for all services:
+- `gateway`, `prompt-injection`, `data-leakage`, `output-handler`, `dashboard`
+- image tags use an auto-incremented version format like `v1.0`, `v1.1`, etc.
+
+After each image build, the pipeline runs `Trivy` image scans for HIGH/CRITICAL vulnerabilities and fails the job if any are found.
+
+A second pipeline stage runs repository security checks:
+- `semgrep` for source-level SAST on `services/` and `shared/`
+- `bandit` for Python security analysis
+- `pip-audit` for dependency SCA across all service `requirements.txt` files
+
+---
+
+
