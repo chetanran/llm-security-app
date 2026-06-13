@@ -11,6 +11,20 @@ x-azure-openai: &azure-openai
   AZURE_USE_MANAGED_IDENTITY: "false"
 
 services:
+  system-prompt:
+    build:
+      context: .
+      dockerfile: services/system-prompt/Dockerfile
+    ports:
+      - "8004:8004"
+    environment:
+      <<: *azure-openai
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
   gateway:
     build:
       context: .
@@ -21,10 +35,12 @@ services:
       SVC_PROMPT_INJECTION: http://prompt-injection:8001
       SVC_DATA_LEAKAGE: http://data-leakage:8002
       SVC_OUTPUT_HANDLER: http://output-handler:8003
+      SVC_SYSTEM_PROMPT: http://system-prompt:8004
     depends_on:
       - prompt-injection
       - data-leakage
       - output-handler
+      - system-prompt
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 10s

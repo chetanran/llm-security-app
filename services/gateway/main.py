@@ -24,6 +24,7 @@ SERVICE_REGISTRY: dict[str, str] = {
     "prompt-injection": os.environ.get("SVC_PROMPT_INJECTION", "http://prompt-injection:8001"),
     "data-leakage": os.environ.get("SVC_DATA_LEAKAGE", "http://data-leakage:8002"),
     "output-handler": os.environ.get("SVC_OUTPUT_HANDLER", "http://output-handler:8003"),
+    "system-prompt": os.environ.get("SVC_SYSTEM_PROMPT", "http://system-prompt:8004"),
 }
 
 TIMEOUT = httpx.Timeout(30.0)
